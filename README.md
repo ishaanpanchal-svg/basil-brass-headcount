@@ -24,7 +24,7 @@ Mesa AI mid-term build. Upload a guest roster (`.xlsx`) and the system **really 
 |---|---|
 | Gmail (SMTP + IMAP) | Sends every email, reads every reply |
 | Upstash Redis | Remembers each run between calls (serverless has no memory) |
-| Scheduler | Calls `/api/tick` every minute: read inbox, send due reminders, close the window when it is time |
+| Self-ticking loop | `/api/tick?loop=1` ticks every 20 s for ~50 s, then calls itself again until no event is running: read inbox, send due reminders, close the window. No outside scheduler needed |
 | Gemini | Reads one reply at a time into `{intent, plus_ones, dietary}` |
 | Rules engine | Plain code: who is chased, seating, tally. Shared by live and demo runs (`lib/engine.js`) |
 
@@ -52,7 +52,7 @@ Addresses on reserved demo domains (`example.com`, `*.test`, `*.invalid`, …) c
 | `GEMINI_API_KEY` | your Gemini key (optional: without it the rule reader is used) |
 | `TICK_SECRET` | optional; if set, `/api/tick` needs `?key=...` |
 
-4. **Scheduler**: at [cron-job.org](https://cron-job.org) (free) create a job that calls `https://<app>/api/tick` **every minute**. The status page also ticks by itself while someone is watching it, but cron-job.org is what keeps reminders and the window close on time when nobody is.
+4. **Scheduler**: nothing to set up. Starting a run starts a self-ticking chain (`/api/tick?loop=1`) that keeps going until every event has closed. You may also call `/api/tick` from any free pinger (e.g. cron-job.org) as a backup.
 5. Redeploy. Upload a roster with **your own** address as a guest first.
 
 ## API
