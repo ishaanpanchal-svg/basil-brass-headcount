@@ -24,7 +24,7 @@ Mesa AI mid-term build. Upload a guest roster (`.xlsx`) and the system **really 
 |---|---|
 | Gmail (SMTP + IMAP) | Sends every email, reads every reply |
 | Upstash Redis | Remembers each run between calls (serverless has no memory) |
-| Self-ticking loop | `/api/tick?loop=1` ticks every 20 s for ~50 s, then calls itself again until no event is running: read inbox, send due reminders, close the window. No outside scheduler needed |
+| Self-ticking loop | `/api/tick?loop=1` ticks every 20 s for ~35 s, then calls itself again until no event is running: read inbox, send due reminders, close the window. No outside scheduler needed |
 | Gemini | Reads one reply at a time into `{intent, plus_ones, dietary}` |
 | Rules engine | Plain code: who is chased, seating, tally. Shared by live and demo runs (`lib/engine.js`) |
 

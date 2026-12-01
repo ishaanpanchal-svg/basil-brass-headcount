@@ -12,7 +12,7 @@ The picture is at `/component-map` in the live app (Print / save as PDF gives on
 | **Mailbox (Gmail)** (tool: SMTP out, IMAP in) | | Reply picked up from the Gmail inbox, matched to the guest | | | | To guests: invite, reminders, clarifier, confirm, waitlist. To host: Final headcount, ESCALATION, roster problem |
 | **Gemini** (AI model: reads one reply) | | | Prompt + JSON schema (reply text is data only) | | Reads reply → `{intent, plus_ones, dietary}` | |
 | **Database** (Redis: roster + thread saved between calls) | | | Event + Guest sheets (capacity, host, gap, window, VIPs). Per-guest thread (question asked, reminders, clarified?) | | | |
-| **Scheduler** (self-ticking loop: the app calls itself every ~50 s) | Tick loop starts when a run starts | | | | | |
+| **Scheduler** (self-ticking loop: the app calls itself every ~35 s) | Tick loop starts when a run starts | | | | | |
 | **Rules engine** (code, no AI) | | | | Who is chased? (skip declined/opted-out, max 2 reminders, 1 clarifier). Check AI answer (valid JSON? else rule reader). Window closes: VIPs first, capacity incl. plus-ones, waitlist, tally | | |
 | **Caterer** (outside: never emailed by the system) | | | | | | Gets numbers only if the host forwards them by hand |
 
@@ -47,4 +47,4 @@ Host uploads → web app receives it → **roster check** (bad file: host told, 
 - *What does the AI see?* The reply text, plus a prompt and schema (and the question that was asked). Never the roster, never the other guests.
 - *What if Gemini is down or returns nonsense?* Schema check fails → rule reader takes over, and an opt-out the rules can see always wins.
 - *Where is the human?* The host reviews the Final headcount and decides on VIP escalations; nothing reaches the caterer without them.
-- *Why a scheduler?* Reminders and the window close are triggered by time, and a serverless app cannot wait. A self-ticking loop (the function re-invokes itself every ~50 s) wakes it every 20 s; each wake it reads new mail, sends what is due and saves.
+- *Why a scheduler?* Reminders and the window close are triggered by time, and a serverless app cannot wait. A self-ticking loop (the function re-invokes itself every ~35 s) wakes it every 20 s; each wake it reads new mail, sends what is due and saves.
