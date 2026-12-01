@@ -243,3 +243,18 @@ test('log mode: nothing leaves the machine but the whole flow still works', asyn
   const res = await handleRun(new Request('http://x/api/run', { method: 'POST', body: await roster([G('G1', 'Asha')]) }), { store, transport, classify });
   const b = await res.json(); assert.equal(res.status, 202); assert.equal(b.mode, 'log'); assert.ok(b.warnings.some((w) => /LOG-ONLY/.test(w)));
 });
+
+test('self-ticking: ticks for a while, hands over while runs are active, stops when none are, one chain at a time', async () => {
+  const lb = lab(); await lb.run(await roster([G('G1', 'Asha')]));
+  let spawns = 0; const spawn = async () => { spawns++; };
+  const { loop, ensureChain } = await import('../lib/tick.js');
+  const out = await loop({ store: lb.store, transport: lb.transport, spawn, seconds: 0.15, everyMs: 40, classify });
+  assert.ok(out.ticks >= 2); assert.equal(out.continuing, true); assert.equal(spawns, 1);
+  assert.equal(await lb.store.lock('chain', 5), true); // chain lock was released when the segment ended
+  assert.equal((await loop({ store: lb.store, transport: lb.transport, spawn, seconds: 0.1, everyMs: 20, classify })).skipped, 'another chain is running');
+  await lb.store.unlock('chain');
+  assert.equal(await ensureChain({ store: lb.store, spawn }), true); assert.equal(spawns, 2);
+  await lb.go(60); // window closes and drains: nothing active any more
+  assert.equal((await loop({ store: lb.store, transport: lb.transport, spawn, seconds: 0.1, everyMs: 20, classify })).continuing, false);
+  assert.equal(await ensureChain({ store: lb.store, spawn }), false);
+});
