@@ -41,3 +41,16 @@
 - [ ] Shows the upload, the replay, the final email, one escalation, one failure
 - [ ] Mentions the human review gate and that the caterer is never contacted
 - [ ] GitHub repo is **Public**; Vercel URL opens without a login
+
+## Add this: a live segment (about 60 seconds, replaces the 8-guest scripted case if you are short on time)
+
+The demo above is a fast replay. The brief wants real emails, so also show one real run:
+
+1. Before recording, make a small roster (3 guests) where **the guests are your own email addresses** (yours, a friend's, a second account) with a short window, for example reminder gap 2 minutes, window 6 minutes. Switch **Demo mode off** (a red "Start live event" button appears) and start it once to be sure it works.
+2. On camera: switch Demo mode off, choose the file, click **Start live event**, confirm the warning. Say: "Now for real. These are real emails going to real addresses."
+3. Cut to the inbox of one guest: show the invitation arriving (`[EV-01] You're invited…`). **Reply from it** in your own words: "Yes, will bring my wife, I'm vegetarian."
+4. Cut back to the app: the reply appears in the Inbox panel, read as attending +1 vegetarian, and the guest table updates. Say how it was read.
+5. Reply "maybe" from a second guest, show the clarifying email arrive, then wait for the reminder.
+6. When the window closes, show the **Final headcount** email arriving in the host inbox and the confirmation in the guest's inbox.
+
+Tip: let the 6 minutes run while you explain the component map, then come back to the result.

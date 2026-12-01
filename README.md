@@ -1,61 +1,84 @@
 # Basil & Brass: Headcount Desk
 
-Mesa AI mid-term build. Upload a guest roster (`.xlsx`), and the system emails every guest, chases the silent ones (twice at most), reads replies written in their own words, seats plus-ones against the venue capacity (VIPs first, waitlist for the rest), and sends the host one `Final headcount` email plus a dietary summary. VIPs who never reply are escalated to the host. **The system never contacts the caterer.**
+Mesa AI mid-term build. Upload a guest roster (`.xlsx`) and the system **really emails every guest**, chases the silent ones (twice at most), reads the replies that come back in their own words, seats plus-ones against the venue capacity (VIPs first, waitlist for the rest) and sends the host one `Final headcount` email with a dietary summary. VIPs who never reply are escalated to the host. **The system never contacts the caterer.**
 
 | | |
 |---|---|
 | Live app | https://basil-brass-headcount-brown.vercel.app |
 | GitHub | https://github.com/ishaanpanchal-svg/basil-brass-headcount |
-| Component map | `/component-map` (also in [docs/COMPONENT_MAP.md](docs/COMPONENT_MAP.md)) |
+| Component map | `/component-map` (table version: [docs/COMPONENT_MAP.md](docs/COMPONENT_MAP.md)) |
 | Demo video script | [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md) |
-| API | `POST /api/run` (below) |
 
 ## How it works
 
-1. **Validate** the roster. Anything wrong (missing sheet, empty guest list, guest with no email, no host email, bad numbers) means the host is told what is wrong and **no guest is emailed**.
-2. **Invite** every guest once at minute 0 (subject `[EV-01] ...`).
-3. **Chase**: a reminder after each reminder gap, never more than two, and only to guests who have not replied. Declined guests and anyone who asked to be left alone are never emailed again.
-4. **Read replies** (Gemini, with a rule-based fallback and an opt-out safety net): `intent` (attending / declined / unclear / optout), `plus_ones`, `dietary`. An unclear reply gets **one** clarifying email; still unclear after that, the guest counts as not attending (reported as `DECLINED`).
-5. **Window closes**: VIPs get seats first, then others in the order they first said yes. Plus-ones take seats. A party that does not fit is `WAITLISTED` and told so. A VIP who never replied gets `NO_REPLY` and the host gets `ESCALATION [G004]` straight away.
-6. **Final headcount** goes to the host only, then the host reviews it and passes it on by hand.
+1. **Validate** the roster. Anything wrong (missing sheet, empty guest list, guest with no email, no host email, bad numbers) and the host gets one email saying exactly what, and **no guest is emailed**.
+2. **Invite** every guest once, from one Gmail account, subject `[EV-01] ...`.
+3. **Chase**: a reminder after each reminder gap, never more than two, only to guests who have not replied. Declined guests and anyone who asked to be left alone are never emailed again.
+4. **Read replies.** A guest simply replies to the email. The app picks the reply up from the Gmail inbox, matches it to the guest, cuts away the quoted thread, and reads it (Gemini, with a rule-based fallback and an opt-out safety net): `intent`, `plus_ones`, `dietary`. An unclear reply gets **one** clarifying email back; still unclear after that, the guest counts as not attending (reported `DECLINED`).
+5. **Window closes.** VIPs get seats first, then others in the order they first said yes. Plus-ones take seats. A party that does not fit is `WAITLISTED` and told so. A VIP who never replied is `NO_REPLY` and the host gets `ESCALATION [G004]` first.
+6. **Final headcount** goes to the host only. The host reviews it and passes it on by hand.
 
-### The clock
+### The pieces
 
-The owner expects the result within two hours of the upload. A serverless app cannot sleep for two hours, so the engine runs on a **simulated clock** (minutes since upload). The whole window plays out in one request and the UI replays it as an animation. Every rule is identical to a real run; only the waiting is skipped. A production version would swap the clock for a queue/cron and the simulated inbox for a real mailbox webhook.
+| Piece | What it does |
+|---|---|
+| Gmail (SMTP + IMAP) | Sends every email, reads every reply |
+| Upstash Redis | Remembers each run between calls (serverless has no memory) |
+| Scheduler | Calls `/api/tick` every minute: read inbox, send due reminders, close the window when it is time |
+| Gemini | Reads one reply at a time into `{intent, plus_ones, dietary}` |
+| Rules engine | Plain code: who is chased, seating, tally. Shared by live and demo runs (`lib/engine.js`) |
 
-### Where replies come from
+## Three modes
 
-There are no real inboxes in a test, so replies come from one of:
+| Mode | When | What happens |
+|---|---|---|
+| **Live** | `MAIL_MODE=live` + Gmail credentials set | Real emails out, real replies in, real clock |
+| **Log-only** | no Gmail credentials (the default), or `MAIL_MODE=log` | The whole flow runs but nothing leaves the machine. Used for testing |
+| **Demo** | `simulate=true`, or "Demo mode" in the UI | A whole event on a fast fake clock with pretend guests, nothing sent. Used for the screen recording |
 
-1. a `replies` field on the request (JSON array of `{guest_id, at, text}`, `at` in minutes),
-2. an optional **`Replies` sheet** in the workbook (`Guest ID`, `Minutes after first email`, `Reply`): one file carries a whole scenario,
-3. `simulate=true`: a seeded crowd of pretend guests (demo mode),
-4. nothing: every guest is `NO_REPLY`.
+Addresses on reserved demo domains (`example.com`, `*.test`, `*.invalid`, …) can never receive mail, so they are skipped, even in live mode.
+
+## Setup (live)
+
+1. **A dedicated Gmail account** (not your personal one: the app reads its inbox). Turn on 2-Step Verification, then create an **App password** (Google Account → Security → App passwords). IMAP must be on (it is by default).
+2. **Redis**: Vercel project → Storage → Create → Upstash Redis → connect to the project. This adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
+3. **Environment variables** (Vercel → Settings → Environment Variables, Production):
+
+| Name | Value |
+|---|---|
+| `MAIL_MODE` | `live` |
+| `GMAIL_USER` | the Gmail address |
+| `GMAIL_APP_PASSWORD` | the 16-letter app password |
+| `GEMINI_API_KEY` | your Gemini key (optional: without it the rule reader is used) |
+| `TICK_SECRET` | optional; if set, `/api/tick` needs `?key=...` |
+
+4. **Scheduler**: at [cron-job.org](https://cron-job.org) (free) create a job that calls `https://<app>/api/tick` **every minute**. The status page also ticks by itself while someone is watching it, but cron-job.org is what keeps reminders and the window close on time when nobody is.
+5. Redeploy. Upload a roster with **your own** address as a guest first.
 
 ## API
 
-`POST /api/run`, one of:
+`POST /api/run` with the roster as multipart field `file`, a raw `.xlsx` body, or JSON `{file_base64}`.
 
 ```bash
-curl -X POST https://basil-brass-headcount-brown.vercel.app/api/run -F file=@public/samples/tiny-example.xlsx
-curl -X POST https://basil-brass-headcount-brown.vercel.app/api/run --data-binary @roster.xlsx          # raw body also works
-curl -X POST "https://basil-brass-headcount-brown.vercel.app/api/run?simulate=true&seed=2" -F file=@public/samples/sample-roster.xlsx
-curl -X POST https://basil-brass-headcount-brown.vercel.app/api/run -F file=@roster.xlsx -F 'replies=[{"guest_id":"G001","at":5,"text":"Yes, bringing my wife"}]'
+curl -X POST https://basil-brass-headcount-brown.vercel.app/api/run -F file=@roster.xlsx
 ```
 
-Response (`200`, abridged):
+Valid roster → **`202`**:
 
 ```json
-{
-  "ok": true,
-  "final": { "subject": "[EV-02] Final headcount", "to": "host@...", "lines": ["G001 | ATTENDING | 2", "..."], "total": 6, "dietary": [{"item":"vegetarian","count":2}], "body": "..." },
-  "guests": [{ "id": "G001", "status": "ATTENDING", "party": 2 }],
-  "emails": [{ "t": 0, "to": "...", "subject": "[EV-02] ...", "kind": "invite" }],
-  "stats": { "ATTENDING": 3, "WAITLISTED": 1, "DECLINED": 3, "NO_REPLY": 1, "total": 6, "guestEmails": 22 }
-}
+{ "ok": true, "mode": "live", "run_id": "EV-01-3fa9c1", "status_url": "/api/status?id=EV-01-3fa9c1",
+  "guests": 60, "emails_sent": 60, "emails_queued": 0, "closes_in_minutes": 90, "warnings": [] }
 ```
 
-Errors are JSON `{ "ok": false, "errors": [...], "emails": [...], "stats": {"guestEmails": 0} }` with `422` (bad roster), `400` (no/empty file, bad `replies`), `413` (over 4 MB), `415` (not an xlsx), `500` (unexpected). The app keeps running after every one of them.
+Invalid roster → **`422`** `{ "ok": false, "errors": [...], "emails": [<the one email to the host>], "stats": {"guestEmails": 0} }`. Other errors: `400` (no/empty file), `413` (over 4 MB), `415` (not an xlsx), `500`. The app keeps running after every one of them.
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /api/run` | Start a run (`?simulate=true&seed=2` for a demo) |
+| `GET /api/status?id=` | Phase, minutes left, every guest's status, every email and reply, final result |
+| `GET /api/tick` | The heartbeat; safe to call any time, overlapping calls back off |
+| `POST /api/inbound` | Hand in a reply directly: `{from, subject, text}` (log mode, tests; needs `INBOUND_SECRET` in live mode) |
+| `GET /api/template` | Blank roster workbook |
 
 The `Final headcount` email body:
 
@@ -74,49 +97,60 @@ vegetarian: 5
 
 ### Roster format
 
-`Guests` sheet: `Guest ID, Name, Email, VIP (Yes/No)`. `Event` sheet, one row: `Event ID, Event Name, Venue Capacity, Host Email, Reminder Gap (minutes), RSVP Window (minutes)`. Sheets are found by name or by their headings, and headings are matched loosely (case and punctuation ignored). Get a ready template at `/api/template`.
+`Guests` sheet: `Guest ID, Name, Email, VIP (Yes/No)`. `Event` sheet, one row: `Event ID, Event Name, Venue Capacity, Host Email, Reminder Gap (minutes), RSVP Window (minutes)`. Sheets are found by name or headings; headings are matched loosely. Emails may be written `Name <a@b.com>`, `mailto:` links or hyperlinks. Template at `/api/template`.
 
 ## Decisions where the brief is silent
 
 | Question | Decision |
 |---|---|
-| Still unclear after the clarifying email | Counted as not attending, reported as **DECLINED** (one constant: `UNCLEAR_FINAL` in `lib/engine.js`) |
-| Someone asks to be left alone | Reported **DECLINED**, nothing sent afterwards |
-| Party does not fit but a smaller later party does | The smaller party is seated (greedy in priority order) |
-| "Reply order" | The time of the guest's first clear yes |
-| Dietary counts | Seated guests only; a party-wide requirement ("we are both vegetarian") counts for everyone it covers |
-| Confirmation emails | Sent at window close to seated and waitlisted guests only. Decliners get no acknowledgement (they are never emailed again) |
-| Reply after the window | Ignored, shown as "late" |
-| Duplicate guest email | Warning, not an error; duplicate guest ID is an error |
-| Window over 120 minutes | Warning (owner expects results within two hours) |
+| Still unclear after the clarifying email | Not attending, reported **DECLINED** (`UNCLEAR_FINAL` in `lib/engine.js`) |
+| Someone asks to be left alone | **DECLINED**, nothing sent afterwards |
+| Party does not fit but a smaller later one does | The smaller party is seated (greedy in priority order) |
+| "Reply order" | Time of the guest's first clear yes |
+| A declined guest changes their mind by email | Counted in, and sent a confirmation at close |
+| Dietary counts | Seated guests only; "we are both vegetarian" counts for everyone it covers |
+| Confirmation emails | At close, to seated and waitlisted guests only; decliners get nothing |
+| Reply after the window | Ignored |
+| Same event uploaded twice | Two separate runs; a reply is matched to the newest |
+| Duplicate guest email | Warning; duplicate guest ID is an error |
+| Window over 120 minutes | Warning |
 
-## Run it
+## Edge cases covered by tests (`npm test`, 90+ tests)
+
+- **Roster**: header variants, swapped/odd sheet names, extra sheets, blank rows, `Name <email>`, `mailto:` and hyperlink cells, emails ending in `s`, duplicate IDs/emails, missing/invalid emails, VIP spellings, capacity/gap/window as 0, negative, decimal, text or numbers typed as text, two event rows, no event row, spaces in the event ID, empty and not-an-Excel files, 120 guests, Unicode names.
+- **Replies**: yes/no/maybe/opt-out phrasings, plus-ones in words and numbers, negations ("can't bring my wife"), dietary needs and "we are both vegetarian", out-of-office, empty, emoji-only, quote-only, prompt-injection text, quoted threads (Gmail, Outlook, iPhone, signatures).
+- **Clock**: reminders one round per gap, never after the window, never to repliers; a late tick; replies dated after the window; the gap longer than the window.
+- **Delivery**: idempotent sends (a retried tick never double-sends), failed sends retried three times without blocking others, duplicate message delivery, overlapping ticks, our own mail in the inbox, bounces, strangers' mail, reserved domains.
+- **Rules**: capacity shared by guests and plus-ones, VIP first, waitlist, unclear-then-unclear, decline-then-yes, silent VIP escalation order, the caterer never addressed.
+
+## Run it locally
 
 ```bash
 npm install
-npm test                         # engine, invariants over 150 simulated events, HTTP edge cases
-GEMINI_API_KEY=... npm run dev   # http://localhost:3000 (without a key the rule-based reader is used)
-npm run eval                     # scores Gemini and the rule reader on labelled replies
-npm run samples                  # regenerates public/samples/*.xlsx
+npm test
+npm run dev        # http://localhost:3000, log-only unless Gmail variables are set
+npm run eval       # scores Gemini and the rule reader on labelled replies
+npm run samples    # regenerates public/samples/*.xlsx
 ```
-
-Environment: `GEMINI_API_KEY` (optional; set it in Vercel project settings, never commit it), `GEMINI_MODEL` (optional override).
 
 ## Layout
 
 ```
-api/run.js, api/template.js   Vercel functions (Web-standard handlers)
-lib/roster.js                 read + validate the workbook
-lib/engine.js                 clock, reminders, clarifications, seating, tally (deterministic)
-lib/classify.js               Gemini reader + rule-based reader + opt-out safety net
-lib/persona.js                seeded pretend guests (demo + tests)
-lib/mail.js                   every email template (none addressed to a caterer)
-public/                       UI, component map, sample workbooks
-test/                         node:test suite
+api/            run, status, tick, inbound, template (Vercel functions)
+lib/roster.js   read + validate the workbook
+lib/engine.js   reply handling, seating, tally; also the demo simulation
+lib/live.js     the real-time state machine (queue, reminders, close, matching)
+lib/tick.js     the heartbeat: read inbox, advance runs, send, save
+lib/transport.js Gmail SMTP out, IMAP in, quoted-text stripping
+lib/store.js    Upstash Redis (prod), file or memory (local, tests)
+lib/classify.js Gemini reader + rule-based reader + opt-out safety net
+lib/mail.js     every email template (none addressed to a caterer)
+public/         UI, component map, sample workbooks
+test/           node:test suite
 ```
 
 ## Known limits
 
-- Replies are simulated or scripted; there is no live inbox or outbound SMTP yet (emails are produced as structured output and shown in the Outbox).
-- Gemini can be slow or overloaded; each batch tries three models for 12 s each and then falls back to the rule reader, so a run always finishes.
-- Single-event, stateless: nothing is stored between requests.
+- Gmail allows about 500 sends a day for a normal account; a 120-guest event with reminders uses roughly 300.
+- One Gmail account serves all events; replies are matched by thread, then by sender and the `[EV-ID]` in the subject.
+- Gemini can be slow or overloaded: each batch tries three models for 12 s each, then falls back to the rule reader, so a run always finishes.

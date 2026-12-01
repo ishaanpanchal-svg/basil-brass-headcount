@@ -39,9 +39,10 @@ const ROWS = [
   { n: 'Host', role: 'Event host (person). Uploads, reviews, decides on VIPs', type: 'Person', h: 104 },
   { n: 'Web app', role: 'Upload page + /api/run on Vercel', type: 'Tool', h: 104 },
   { n: 'Guest', role: 'Invitee (person). Replies in their own words', type: 'Person', h: 104 },
-  { n: 'Mailbox', role: 'Outbox to guests and host, inbox for replies', type: 'Tool', h: 176 },
+  { n: 'Mailbox (Gmail)', role: 'Sends by SMTP, reads replies by IMAP', type: 'Tool', h: 176 },
   { n: 'Gemini', role: 'AI model. Reads one reply at a time', type: 'AI model', h: 120 },
-  { n: 'Context store', role: 'Roster file + per-guest thread kept for the run', type: 'Data', h: 176 },
+  { n: 'Database', role: 'Redis: roster + per-guest thread, saved between calls', type: 'Data', h: 176 },
+  { n: 'Scheduler', role: 'Cron: wakes the app every minute', type: 'Tool', h: 104 },
   { n: 'Rules engine', role: 'Plain code: clock, filters, seating. No AI', type: 'Code', h: 268 },
   { n: 'Caterer', role: 'Outside the system. Never emailed by it', type: 'Person', h: 104 },
 ];
@@ -49,24 +50,24 @@ const ROWS = [
 const BOX = [
   ['h_t', 0, 0, 0, ['Host uploads', 'roster .xlsx'], 'trigger'],
   ['g_t', 2, 0, 0, ['Guest replies to an', 'invite or reminder'], 'trigger'],
-  ['r_t', 6, 0, -88, ['Clock ticks: t=0, each', 'reminder gap, window close'], 'trigger'],
+  ['s_t', 6, 0, 0, ['Cron pings /api/tick', 'every minute'], 'trigger'],
   ['a_i', 1, 1, 0, ['Receives upload', '.xlsx only, up to 4 MB'], 'tool'],
   ['g_i', 2, 1, 0, ['Writes reply in own words:', 'coming? plus-ones? diet?'], 'person'],
-  ['x_i', 3, 1, 0, ['Inbound reply lands', 'in inbox (guest + minute)'], 'tool'],
+  ['x_i', 3, 1, 0, ['Reply picked up from the', 'Gmail inbox (matched to guest)'], 'tool'],
   ['c_s', 5, 2, -42, ['Event + Guest sheets:', 'capacity, host email, gap,', 'window, VIP flags'], 'ctx'],
   ['c_t', 5, 2, 42, ['Guest thread so far:', 'question asked, reminders', 'sent, clarified?'], 'ctx'],
   ['m_p', 4, 2, 0, ['Prompt + JSON schema:', 'intent, plus_ones, dietary.', 'Reply text is data only'], 'ctx'],
   ['a_p', 1, 3, 0, ['Roster check: sheets,', 'guests, emails, host,', 'capacity, minutes'], 'proc'],
-  ['r_c', 6, 3, -88, ['Who is chased? Skip declined', 'and opted-out. Max 2 reminders,', '1 clarifying email'], 'proc'],
-  ['r_k', 6, 3, 0, ['Check AI answer: valid JSON,', 'plus-ones 0 to 20? Else', 'rule-based reader'], 'proc'],
-  ['r_s', 6, 3, 88, ['Window closes: VIPs first,', 'capacity incl. plus-ones,', 'waitlist, dietary tally'], 'proc'],
+  ['r_c', 7, 3, -88, ['Who is chased? Skip declined', 'and opted-out. Max 2 reminders,', '1 clarifying email'], 'proc'],
+  ['r_k', 7, 3, 0, ['Check AI answer: valid JSON,', 'plus-ones 0 to 20? Else', 'rule-based reader'], 'proc'],
+  ['r_s', 7, 3, 88, ['Window closes: VIPs first,', 'capacity incl. plus-ones,', 'waitlist, dietary tally'], 'proc'],
   ['m_a', 4, 4, 0, ['Reads the reply →', '{intent, plus_ones,', 'dietary} as JSON'], 'ai'],
   ['h_g', 0, 5, 0, ['HUMAN REVIEW GATE', 'Host checks Final headcount', 'and VIP escalations'], 'gate'],
   ['a_o', 1, 5, 0, ['Screen: replay, guest', 'table, final email'], 'out'],
   ['g_o', 2, 5, 0, ['Gets seat confirmed or', 'waitlist notice'], 'person'],
   ['x_g', 3, 5, -42, ['To guests: invite, reminders,', 'clarifier, confirm, waitlist'], 'out'],
   ['x_h', 3, 5, 42, ['To host: Final headcount,', 'ESCALATION [Gxxx], roster', 'problem'], 'out'],
-  ['z', 7, 5, 0, ['Gets numbers only if the', 'host forwards them by hand'], 'outside'],
+  ['z', 8, 5, 0, ['Gets numbers only if the', 'host forwards them by hand'], 'outside'],
 ];
 // [from, to, label, style, route, gap-or-lane, offset]
 const EDGE = [
@@ -75,7 +76,7 @@ const EDGE = [
   ['a_p', 'c_s', 'store', '', 'vh'],
   ['a_p', 'x_h', 'refused file: host told, 0 guest emails', 'bad', 'hvh', 4, -12, 'first'],
   ['c_s', 'r_c', '', '', 'hvh', 2, 0],
-  ['r_t', 'r_c', '', '', 'h'],
+  ['s_t', 'r_c', 'tick', '', 'hvh', 0, 0],
   ['r_c', 'x_g', 'emails out', '', 'hvh', 3, -12],
   ['g_t', 'g_i', '', '', 'h'],
   ['g_i', 'x_i', 'email back', '', 'v'],
@@ -163,7 +164,7 @@ function build() {
   items.forEach(([k, l], i) => { const x = 20 + (i % 4) * 250, yy = ly + 14 + Math.floor(i / 4) * 28; s += `<rect x="${x}" y="${yy}" width="26" height="16" rx="5" fill="${KIND[k][0]}" stroke="${KIND[k][1]}" stroke-width="1.6"/><text x="${x + 36}" y="${yy + 12.5}" font-size="12" fill="#17241d">${l}</text>`; });
   s += `<text x="1060" y="${ly}" font-size="12" fill="#2c3a33">Solid arrow: normal flow.   <tspan fill="#c0392b">Red dashed: refused roster, or never.</tspan>   <tspan fill="#7b827e">Grey dashed: done by a human.</tspan></text>`;
   s += `<text x="1060" y="${ly + 22}" font-size="12" fill="#44524a">Processing and AI are separate: code checks and filters, Gemini only reads a reply.</text>`;
-  s += `<text x="1060" y="${ly + 40}" font-size="12" fill="#44524a">Three triggers start the system: an upload, the clock, and a guest's reply.</text>`;
+  s += `<text x="1060" y="${ly + 40}" font-size="12" fill="#44524a">Three triggers start the system: an upload, the scheduler's tick, and a guest's reply.</text>`;
   s += `<text x="1060" y="${ly + 58}" font-size="12" fill="#44524a">The system emails guests and the host only. The caterer hears from the host.</text>`;
   return s + '</svg>';
 }

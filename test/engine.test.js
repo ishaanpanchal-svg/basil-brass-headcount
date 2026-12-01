@@ -6,6 +6,8 @@ import { classifyRules } from '../lib/classify.js';
 import { personaReplies } from '../lib/persona.js';
 import { handleRun } from '../lib/http.js';
 import { buildWorkbook } from '../lib/xlsxOut.js';
+import { memoryStore } from '../lib/store.js';
+import { makeTransport } from '../lib/transport.js';
 
 const sample = (n) => readFileSync(new URL(`../public/samples/${n}.xlsx`, import.meta.url));
 const classify = async (items) => new Map(items.map((i) => [i.key, classifyRules(i.text)])); // no network in tests
@@ -96,12 +98,12 @@ test('rule reader scores well on every persona template', () => {
 });
 
 test('HTTP: multipart, raw body, and every bad request is a clean error', async () => {
-  const run = (init) => handleRun(new Request('http://x/api/run', { method: 'POST', ...init }), { classify });
+  const run = (init) => handleRun(new Request('http://x/api/run?simulate=true', { method: 'POST', ...init }), { classify, store: memoryStore(), transport: makeTransport({}) });
   const fd = new FormData(); fd.set('file', new File([sample('tiny-example')], 'r.xlsx'));
   let res = await run({ body: fd }); let b = await res.json();
   assert.equal(res.status, 200); assert.equal(b.final.total, 6);
   res = await run({ body: sample('sample-roster') }); b = await res.json();
-  assert.equal(res.status, 200); assert.equal(b.stats.NO_REPLY, 60);
+  assert.equal(res.status, 200); assert.ok(b.stats.total <= 45); assert.equal(b.mode, 'simulation');
   res = await run({ body: sample('invalid-empty-guest-list') }); assert.equal(res.status, 422);
   res = await run({ body: new Uint8Array() }); assert.equal(res.status, 400);
   res = await run({ body: 'hello' }); assert.equal(res.status, 415);

@@ -169,3 +169,5 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding:0 16px 36px
   .card{padding:16px} .time{min-width:0;font-size:32px} .ctrls{margin-left:0}
   .diet div{grid-template-columns:90px 1fr 24px} .bar .mk span{font-size:10px}
 }
+.go.live{background:#8a2f1d} .go.live:hover:not(:disabled){background:#a63b26}
+[hidden]{display:none!important}

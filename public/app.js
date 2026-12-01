@@ -6,7 +6,7 @@ const el = (tag, props = {}, ...kids) => {
   for (const [k, v] of Object.entries(props)) {
     if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (v !== false && v != null) n.setAttribute(k, v === true ? '' : v);
   }
-  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(String(c)));
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(String(c)));
   return n;
 };
 const svg = (markup) => { const t = document.createElement('template'); t.innerHTML = markup.trim(); return t.content.firstChild; };
@@ -32,30 +32,67 @@ drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' '
 ['dragenter', 'dragover'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
 drop.addEventListener('drop', (e) => e.dataTransfer.files[0] && setFile(e.dataTransfer.files[0]));
-$('#run').addEventListener('click', run);
+$('#run').addEventListener('click', () => run(false));
+const syncMode = () => { const demo = $('#sim').checked; $('#run').textContent = demo ? 'Run demo' : 'Start live event'; $('#run').classList.toggle('live', !demo); $('#seedRow').hidden = !demo; };
+$('#sim').addEventListener('change', syncMode); syncMode();
 document.querySelectorAll('[data-s]').forEach((b) => b.addEventListener('click', async () => {
   try {
     const r = await fetch(`/samples/${b.dataset.s}.xlsx`); if (!r.ok) throw new Error();
-    setFile(new File([await r.blob()], `${b.dataset.s}.xlsx`), `${b.textContent} (${b.dataset.s}.xlsx)`); run();
+    setFile(new File([await r.blob()], `${b.dataset.s}.xlsx`), `${b.textContent} (${b.dataset.s}.xlsx)`); run(true); // examples always run as a demo
   } catch { showError(['Could not load that example file.']); }
 }));
 
 // ---------- run ----------
-async function run() {
+let poll = 0; let token = 0; let liveHandle = null;
+async function run(forceDemo = false) {
   if (!file) return;
-  player?.stop();
+  const demo = forceDemo === true || $('#sim').checked;
+  if (!demo && !confirm('This will send REAL emails to every guest listed in the file, and the final headcount to the host. Continue?')) return;
+  clearTimeout(poll); token++; liveHandle = null; player?.stop();
   $('#run').disabled = true;
-  stage.replaceChildren(el('div', { class: 'card spin' }, el('i'), el('div', {}, el('b', {}, 'Sending invitations and reading replies…'), el('div', {}, 'The first run can take a few seconds while Gemini reads the guests’ replies.'))));
+  stage.replaceChildren(el('div', { class: 'card spin' }, el('i'), el('div', {}, el('b', {}, demo ? 'Sending invitations and reading replies…' : 'Checking the roster and sending the invitations…'), el('div', {}, demo ? 'The first run can take a few seconds while Gemini reads the guests’ replies.' : 'Large rosters can take up to a minute.'))));
   const fd = new FormData();
-  fd.set('file', file, file.name); fd.set('simulate', $('#sim').checked ? 'true' : 'false'); fd.set('seed', $('#seed').value || '1');
+  fd.set('file', file, file.name); fd.set('simulate', demo ? 'true' : 'false'); fd.set('seed', $('#seed').value || '1');
   try {
     const res = await fetch('/api/run', { method: 'POST', body: fd });
     let data; try { data = await res.json(); } catch { data = { ok: false, errors: [`The server answered with an unexpected response (${res.status}).`], emails: [], stats: { guestEmails: 0 } }; }
     lastResult = data;
+    if (data.ok && data.run_id) return watchLive(data);
     data.ok ? showResult(data) : showError(data.errors, data);
   } catch {
     showError(['Could not reach the server. Check your connection and try again. Nothing was sent to guests.']);
   } finally { $('#run').disabled = !file; }
+}
+
+/** A real run: poll its status until the window has closed and every email is out. */
+async function watchLive(start) {
+  const id = start.run_id; const mine = ++token;
+  const step = async () => {
+    if (mine !== token) return;
+    try {
+      const s = await (await fetch(`/api/status?id=${encodeURIComponent(id)}`)).json();
+      if (s.ok === false) return showError(s.errors ?? ['Lost track of this run.']);
+      const r = liveToResult(s, start.warnings ?? []);
+      lastResult = s;
+      if (liveHandle) liveHandle.update(r); else liveHandle = showResult(r, true);
+      if (!(s.phase === 'closed' && s.stats.pending === 0)) poll = setTimeout(step, 5000);
+    } catch { poll = setTimeout(step, 8000); }
+  };
+  step();
+}
+
+/** Shape a live status like a finished simulation so the same screen can show it. */
+function liveToResult(s, warnings) {
+  const t = s.elapsed_minutes; const readers = {};
+  s.replies.forEach((x) => { const k = x.parsed?.source ?? 'rules'; readers[k] = (readers[k] ?? 0) + 1; });
+  const timeline = [
+    ...s.emails.map((e) => ({ type: 'email', ...e })),
+    ...s.replies.map((x) => ({ type: 'reply', t: x.t, guestId: x.guestId, text: x.text, late: x.late, parsed: x.parsed ?? { intent: 'unclear', plus_ones: 0, dietary: [], source: 'rules' } })),
+    ...s.guests.map((g) => ({ type: 'status', t: Math.max(t, ...s.emails.map((e) => e.t), 0), guestId: g.id, status: g.status, party: g.party })),
+  ];
+  const c = s.stats;
+  return { ok: true, live: true, mode: s.mode, phase: s.phase, minutes_left: s.minutes_left, elapsed_minutes: Math.max(t, ...s.emails.map((e) => e.t), 0), event: s.event, guests: s.guests, timeline, warnings, repliesSource: 'live', final: s.final, emails: s.emails, repliesRead: readers,
+    stats: { ATTENDING: c.ATTENDING ?? 0, WAITLISTED: c.WAITLISTED ?? 0, DECLINED: c.DECLINED ?? 0, NO_REPLY: c.NO_REPLY ?? 0, total: c.total ?? 0, pending: c.pending, emailsSent: c.sent, guestEmails: s.emails.filter((e) => e.guestId && e.kind !== 'escalation').length } };
 }
 
 function showError(errors, data = {}) {
@@ -69,13 +106,13 @@ function showError(errors, data = {}) {
 }
 
 // ---------- result ----------
-function showResult(r) {
+function showResult(r, live = false) {
   const ev = r.event; const W = ev.windowMinutes; const G = ev.reminderMinutes;
   const names = new Map(r.guests.map((g) => [g.id, g]));
-  const events = r.timeline.map((e, i) => ({ ...e, i })).sort((a, b) => a.t - b.t || a.i - b.i);
-  const srcLabel = { simulated: 'Simulated crowd', 'replies-sheet': 'Replies sheet in file', request: 'Replies supplied by the request', none: 'No guest replies supplied' }[r.repliesSource];
+  let events = toEvents(r);
+  const srcLabel = { simulated: 'Simulated crowd', 'replies-sheet': 'Replies sheet in file', request: 'Replies supplied by the request', none: 'No guest replies supplied', live: 'Real email replies' }[r.repliesSource];
 
-  const timeEl = el('div', { class: 'time' }); const fill = el('div', { class: 'fill' }); const slider = el('input', { type: 'range', min: 0, max: W, step: 0.1, value: 0, 'aria-label': 'Scrub the RSVP window' });
+  const timeEl = el('div', { class: 'time' }); const fill = el('div', { class: 'fill' }); const slider = el('input', { type: 'range', min: 0, max: W, step: 0.1, value: 0, disabled: live, 'aria-label': 'Scrub the RSVP window' });
   const markers = [];
   for (let k = 1; k <= 2; k++) if (k * G < W) markers.push([k * G, `Reminder ${k}`]);
   markers.push([W, 'Window closes']);
@@ -100,7 +137,7 @@ function showResult(r) {
         el('li', {}, 'Host ', el('b', {}, ev.hostEmail)), el('li', {}, 'Replies: ', el('b', {}, srcLabel)))),
       r.warnings.length ? el('div', { class: 'warn' }, el('b', {}, 'Heads up'), el('ul', {}, r.warnings.slice(0, 6).map((w) => el('li', {}, w)), r.warnings.length > 6 ? el('li', {}, `…and ${r.warnings.length - 6} more`) : null)) : null),
     el('section', { class: 'card' },
-      el('div', { class: 'clock' }, timeEl, el('div', { class: 'ctrls' }, playBtn,
+      el('div', { class: 'clock' }, timeEl, live ? el('div', { class: 'ctrls' }, el('span', { class: 'tag attending' }, r.mode === 'live' ? 'LIVE · real emails' : 'LOG-ONLY · nothing is sent'), el('span', { class: 'fine', style: 'margin:0' }, 'Updates every few seconds')) : el('div', { class: 'ctrls' }, playBtn,
         el('button', { onclick: () => player.restart() }, 'Restart'), el('span', { class: 'sp' }, spBtns), el('button', { onclick: () => player.finish() }, 'Skip to end'))),
       bar, el('div', { class: 'bar-gap' })),
     el('div', { class: 'trio' }, gauge, outbox, inbox),
@@ -117,7 +154,7 @@ function showResult(r) {
       else if (e.type === 'email') { mails.push(e); if (e.kind?.startsWith('reminder')) rem.set(e.guestId, (rem.get(e.guestId) ?? 0) + 1); if (e.kind === 'clarify') clar.add(e.guestId); }
       else if (e.type === 'reply') { replies.push(e); if (e.parsed.intent === 'attending' && !e.late) diets.set(e.guestId, e.parsed.dietary); if (e.parsed.intent === 'optout') optout.add(e.guestId); }
     }
-    const closed = k === events.length;
+    const closed = live ? r.phase === 'closed' : k === events.length;
     // seats
     let req = 0; let wait = 0;
     status.forEach((v) => { if (v.s === 'ATTENDING') req += v.party; if (v.s === 'WAITLISTED') wait++; });
@@ -131,8 +168,8 @@ function showResult(r) {
     outbox.replaceChildren(el('h3', {}, 'Outbox: emails sent'),
       el('div', { class: 'counts' }, Object.entries(kinds).map(([n, v]) => el('span', {}, el('b', {}, v), ' ', n === 'reminders' ? 'reminders' : (KIND[n] ?? n).toLowerCase()))),
       el('ul', { class: 'feed' }, mails.length ? mails.slice(-30).reverse().map((m) => el('li', { class: m.kind === 'escalation' ? 'esc' : '' },
-        el('div', { class: 'meta' }, el('span', {}, `T+${fmt(m.t)} min`), el('span', {}, KIND[m.kind] ?? m.kind)),
-        el('div', {}, el('span', { class: 'who' }, m.guestId && m.kind !== 'escalation' ? names.get(m.guestId)?.name : 'Host'), ' · ', m.subject))) : el('li', { class: 'idle' }, 'Waiting to send…')));
+        el('div', { class: 'meta' }, el('span', {}, `T+${fmt(m.t)} min${m.status && m.status !== 'sent' ? ' · ' + m.status : ''}`), el('span', {}, KIND[m.kind] ?? m.kind)),
+        el('div', {}, el('span', { class: 'who' }, m.guestId && m.kind !== 'escalation' ? names.get(m.guestId)?.name : 'Host'), live ? ` <${m.to}>` : '', ' · ', m.subject))) : el('li', { class: 'idle' }, 'Waiting to send…')));
     // inbox
     inbox.replaceChildren(el('h3', {}, 'Inbox: guest replies, as read'),
       el('ul', { class: 'feed' }, replies.length ? replies.slice(-25).reverse().map((e) => {
@@ -184,15 +221,17 @@ function showResult(r) {
   }
 
   // ---- player
-  let prevStatus = null; let lastK = -1;
+  let prevStatus = null; let lastK = -1; let lastSig = '';
   player = {
     cur: 0, speed: reduced ? 1e6 : 6, playing: false, raf: 0, last: 0,
     update() {
       let k = 0; while (k < events.length && events[k].t <= this.cur) k++;
-      timeEl.replaceChildren(`T+ ${fmt(this.cur)}`, el('small', {}, ` of ${W} min`));
-      fill.style.width = `${(this.cur / W) * 100}%`; slider.value = this.cur;
-      if (k !== lastK) { prevStatus = paint(k, lastK < k ? prevStatus : null); lastK = k; }
-      if (k === events.length) reveal();
+      const tail = live ? (r.phase === 'closed' ? ' · window closed' : ` · closes in ${Math.ceil(r.minutes_left)} min`) : '';
+      timeEl.replaceChildren(`T+ ${fmt(this.cur)}`, el('small', {}, ` of ${W} min${tail}`));
+      fill.style.width = `${Math.min(100, (this.cur / W) * 100)}%`; slider.value = Math.min(this.cur, W);
+      const sig = live ? `${events.length}|${r.phase}|${r.stats.pending}` : '';
+      if (k !== lastK || sig !== lastSig) { prevStatus = paint(k, lastK < k ? prevStatus : null); lastK = k; lastSig = sig; }
+      if (live ? r.phase === 'closed' : k === events.length) reveal();
     },
     tick(ts) {
       if (!this.playing) return;
@@ -209,9 +248,15 @@ function showResult(r) {
   playBtn.addEventListener('click', () => (player.playing ? player.pause() : player.play()));
   slider.addEventListener('input', () => { player.stop(); playBtn.textContent = 'Play'; playBtn.classList.remove('on'); const t = Number(slider.value); if (t < player.cur) { lastK = -1; diets.clear(); } player.cur = t; player.update(); });
   paintSpeed();
+  if (live) {
+    player.cur = r.elapsed_minutes; player.update();
+    return { update(nr) { r = nr; events = toEvents(nr); player.cur = nr.elapsed_minutes; player.update(); } };
+  }
   player.update();
   reduced ? player.finish() : player.play();
 }
+
+function toEvents(r) { return r.timeline.map((e, i) => ({ ...e, i })).sort((a, b) => a.t - b.t || a.i - b.i); }
 
 // ?demo=1 auto-loads the 60-guest example, handy for a one-take screen recording.
 if (new URLSearchParams(location.search).has('demo')) document.querySelector('[data-s=sample-roster]').click();
