@@ -1,0 +1,17 @@
+{
+  "name": "basil-brass-headcount",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Basil & Brass Events: RSVP chasing, plus-ones, waitlist and a final headcount for the host.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "samples": "node scripts/make-samples.js",
+    "eval": "node scripts/eval-classifier.js",
+    "dev": "node scripts/dev-server.js"
+  },
+  "dependencies": {
+    "exceljs": "4.4.0"
+  }
+}

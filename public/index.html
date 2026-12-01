@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basil & Brass · Headcount Desk</title>
+<meta name="description" content="Upload a guest roster and get a reliable headcount and dietary summary. RSVPs chased, plus-ones counted, waitlist handled.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230d2a20'/%3E%3Cpath d='M5 19C5 10 10 5 19 5c0 9-5 14-14 14z' fill='%23b8893b'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/" aria-label="Basil & Brass Headcount Desk">
+    <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><rect width="24" height="24" rx="7" fill="#0d2a20"/><path d="M5 19C5 10 10 5 19 5c0 9-5 14-14 14z" fill="#b8893b"/><path d="M5 19l9-9" stroke="#0d2a20" stroke-width="1.4" stroke-linecap="round"/></svg>
+    <span><b>Basil &amp; Brass</b><small>Headcount Desk</small></span>
+  </a>
+  <nav>
+    <a href="/component-map">Component map</a>
+    <a href="/api/template">Template</a>
+    <a href="/api/run" target="_blank" rel="noopener">API</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <p class="eyebrow">Events · Pune</p>
+    <h1>Upload the roster.<br><em>Get the headcount.</em></h1>
+    <p class="lede">Guests are emailed, chased twice at most, and read in their own words. Plus-ones take seats, VIPs go first, and you get one clean email to pass on. Nobody on your team chases a single guest.</p>
+    <ol class="steps" aria-label="How it works">
+      <li><i>1</i>Upload roster</li><li><i>2</i>Guests are emailed &amp; chased</li><li><i>3</i>Replies are read</li><li><i>4</i>You review &amp; forward</li>
+    </ol>
+  </section>
+
+  <div class="layout">
+    <aside class="card side">
+      <h2>Roster</h2>
+      <label class="drop" id="drop" tabindex="0">
+        <input type="file" id="file" accept=".xlsx" hidden>
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+        <b id="dropTitle">Drop the .xlsx here</b>
+        <span id="dropSub">or click to choose a file</span>
+      </label>
+
+      <div class="opts">
+        <label class="switch"><input type="checkbox" id="sim" checked><span class="track"></span><span><b>Pretend guests reply</b><small>Demo mode: a seeded crowd of realistic guests answers the emails.</small></span></label>
+        <label class="seed">Crowd seed <input type="number" id="seed" value="2" min="1" max="9999"></label>
+      </div>
+
+      <button class="go" id="run" disabled>Run event</button>
+
+      <h3>Try an example</h3>
+      <div class="chips" id="samples">
+        <button data-s="sample-roster">60-guest dinner</button>
+        <button data-s="tiny-example">8-guest scripted</button>
+      </div>
+      <h3>Try a broken roster</h3>
+      <div class="chips bad" id="broken">
+        <button data-s="invalid-missing-sheet">Missing sheet</button>
+        <button data-s="invalid-empty-guest-list">Empty guest list</button>
+        <button data-s="invalid-guest-no-email">Guest, no email</button>
+        <button data-s="invalid-no-host-email">No host email</button>
+        <button data-s="invalid-bad-capacity">Bad capacity</button>
+        <button data-s="invalid-not-excel">Not an Excel file</button>
+      </div>
+      <p class="fine">Template: <a href="/api/template">roster-template.xlsx</a>. Guests are reachable by email only. This system never contacts the caterer.</p>
+    </aside>
+
+    <section class="stage" id="stage" aria-live="polite">
+      <div class="empty card" id="empty">
+        <svg viewBox="0 0 120 80" width="120" aria-hidden="true"><rect x="6" y="14" width="108" height="60" rx="10" fill="#fffdf8" stroke="#e3dccb" stroke-width="2"/><path d="M10 22l50 30 50-30" fill="none" stroke="#b8893b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="96" cy="16" r="12" fill="#1d5c3f"/><path d="M90 16l4 4 8-8" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <h2>Nothing running yet</h2>
+        <p>Choose a roster, or click an example. The two-hour RSVP window plays back in seconds so you can watch every email and reply.</p>
+      </div>
+    </section>
+  </div>
+</main>
+<footer>Basil &amp; Brass Events · Mesa AI mid-term build · Replies read by Gemini, checked by plain rules.</footer>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

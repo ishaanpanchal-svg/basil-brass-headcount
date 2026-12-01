@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Component Map · Basil & Brass</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%230d2a20'/%3E%3Cpath d='M5 19C5 10 10 5 19 5c0 9-5 14-14 14z' fill='%23b8893b'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{--deep:#0d2a20;--basil:#1d5c3f;--brass:#b8893b;--cream:#f6f1e6;--ink:#17241d;--muted:#66736b;--line:#e5decd}
+  *{box-sizing:border-box} body{margin:0;background:var(--cream);color:var(--ink);font:14px/1.5 Inter,system-ui,sans-serif}
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px clamp(16px,3vw,32px)}
+  header a.back{color:var(--basil);text-decoration:none;font-weight:600}
+  h1{margin:0;font:600 24px Fraunces,Georgia,serif;color:var(--deep)}
+  .sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+  .acts{display:flex;gap:8px} .acts button{padding:8px 14px;border-radius:10px;border:1px solid var(--basil);background:#fff;color:var(--basil);font:600 13px Inter;cursor:pointer}
+  .acts button:hover{background:var(--basil);color:#fff}
+  .wrap{padding:0 clamp(8px,2vw,24px) 40px;overflow:auto}
+  svg{display:block;width:100%;min-width:1100px;height:auto;background:#fffdf8;border:1px solid var(--line);border-radius:14px}
+  svg text{font-family:Inter,system-ui,sans-serif}
+  .hint{padding:0 clamp(16px,3vw,32px) 8px;color:var(--muted);font-size:12.5px;margin:0}
+  @media print{
+    @page{size:A3 landscape;margin:8mm} body{background:#fff} header .acts,.hint,.back{display:none} header{padding:0 0 6px}
+    .wrap{padding:0;overflow:visible} svg{min-width:0;border:0;border-radius:0}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div><a class="back" href="/">← Headcount Desk</a><h1>Component Map: Basil &amp; Brass headcount system</h1><p class="sub">Who does what at each stage, from the trigger to the final output. One page, six stages, one row per actor.</p></div>
+  <div class="acts"><button id="print">Print / save as PDF</button><button id="dl">Download SVG</button></div>
+</header>
+<p class="hint">Read it left to right. Solid arrows are the normal path, red dashed is a refused roster or something that never happens, grey dashed is a human doing it by hand.</p>
+<div class="wrap"><div id="map"></div></div>
+<script>
+const STAGES = ['Trigger', 'Input', 'Context', 'Processing', 'AI', 'Output'];
+const LABEL_W = 214, COL_W = 262, HEAD = 58, BW = 218, BH = 62, RIGHT = 124;
+const ROWS = [
+  { n: 'Host', role: 'Event host (person). Uploads, reviews, decides on VIPs', type: 'Person', h: 104 },
+  { n: 'Web app', role: 'Upload page + /api/run on Vercel', type: 'Tool', h: 104 },
+  { n: 'Guest', role: 'Invitee (person). Replies in their own words', type: 'Person', h: 104 },
+  { n: 'Mailbox', role: 'Outbox to guests and host, inbox for replies', type: 'Tool', h: 176 },
+  { n: 'Gemini', role: 'AI model. Reads one reply at a time', type: 'AI model', h: 120 },
+  { n: 'Context store', role: 'Roster file + per-guest thread kept for the run', type: 'Data', h: 176 },
+  { n: 'Rules engine', role: 'Plain code: clock, filters, seating. No AI', type: 'Code', h: 268 },
+  { n: 'Caterer', role: 'Outside the system. Never emailed by it', type: 'Person', h: 104 },
+];
+// [id, row, col, dy, lines, kind]
+const BOX = [
+  ['h_t', 0, 0, 0, ['Host uploads', 'roster .xlsx'], 'trigger'],
+  ['g_t', 2, 0, 0, ['Guest replies to an', 'invite or reminder'], 'trigger'],
+  ['r_t', 6, 0, -88, ['Clock ticks: t=0, each', 'reminder gap, window close'], 'trigger'],
+  ['a_i', 1, 1, 0, ['Receives upload', '.xlsx only, up to 4 MB'], 'tool'],
+  ['g_i', 2, 1, 0, ['Writes reply in own words:', 'coming? plus-ones? diet?'], 'person'],
+  ['x_i', 3, 1, 0, ['Inbound reply lands', 'in inbox (guest + minute)'], 'tool'],
+  ['c_s', 5, 2, -42, ['Event + Guest sheets:', 'capacity, host email, gap,', 'window, VIP flags'], 'ctx'],
+  ['c_t', 5, 2, 42, ['Guest thread so far:', 'question asked, reminders', 'sent, clarified?'], 'ctx'],
+  ['m_p', 4, 2, 0, ['Prompt + JSON schema:', 'intent, plus_ones, dietary.', 'Reply text is data only'], 'ctx'],
+  ['a_p', 1, 3, 0, ['Roster check: sheets,', 'guests, emails, host,', 'capacity, minutes'], 'proc'],
+  ['r_c', 6, 3, -88, ['Who is chased? Skip declined', 'and opted-out. Max 2 reminders,', '1 clarifying email'], 'proc'],
+  ['r_k', 6, 3, 0, ['Check AI answer: valid JSON,', 'plus-ones 0 to 20? Else', 'rule-based reader'], 'proc'],
+  ['r_s', 6, 3, 88, ['Window closes: VIPs first,', 'capacity incl. plus-ones,', 'waitlist, dietary tally'], 'proc'],
+  ['m_a', 4, 4, 0, ['Reads the reply →', '{intent, plus_ones,', 'dietary} as JSON'], 'ai'],
+  ['h_g', 0, 5, 0, ['HUMAN REVIEW GATE', 'Host checks Final headcount', 'and VIP escalations'], 'gate'],
+  ['a_o', 1, 5, 0, ['Screen: replay, guest', 'table, final email'], 'out'],
+  ['g_o', 2, 5, 0, ['Gets seat confirmed or', 'waitlist notice'], 'person'],
+  ['x_g', 3, 5, -42, ['To guests: invite, reminders,', 'clarifier, confirm, waitlist'], 'out'],
+  ['x_h', 3, 5, 42, ['To host: Final headcount,', 'ESCALATION [Gxxx], roster', 'problem'], 'out'],
+  ['z', 7, 5, 0, ['Gets numbers only if the', 'host forwards them by hand'], 'outside'],
+];
+// [from, to, label, style, route, gap-or-lane, offset]
+const EDGE = [
+  ['h_t', 'a_i', '', '', 'hvh', 0, 0],
+  ['a_i', 'a_p', '', '', 'h'],
+  ['a_p', 'c_s', 'store', '', 'vh'],
+  ['a_p', 'x_h', 'refused file: host told, 0 guest emails', 'bad', 'hvh', 4, -12, 'first'],
+  ['c_s', 'r_c', '', '', 'hvh', 2, 0],
+  ['r_t', 'r_c', '', '', 'h'],
+  ['r_c', 'x_g', 'emails out', '', 'hvh', 3, -12],
+  ['g_t', 'g_i', '', '', 'h'],
+  ['g_i', 'x_i', 'email back', '', 'v'],
+  ['x_i', 'm_a', '', '', 'hvh', 2, -12],
+  ['m_p', 'm_a', 'context', '', 'h'],
+  ['c_t', 'm_a', '', '', 'hvh', 2, 12],
+  ['m_a', 'r_k', '', '', 'vh'],
+  ['r_k', 'r_c', 'unclear: ask once', '', 'v'],
+  ['r_k', 'r_s', '', '', 'v'],
+  ['r_s', 'x_h', '', '', 'hvh', 3, 12],
+  ['r_s', 'x_g', '', '', 'hvh', 3, 28],
+  ['r_s', 'a_o', '', '', 'hvh', 4, 12],
+  ['x_g', 'g_o', 'delivered', '', 'v'],
+  ['x_h', 'h_g', 'delivered', '', 'lane', 1],
+  ['h_g', 'z', 'by hand', 'soft', 'lane', 2],
+  ['x_h', 'z', '✕ never', 'bad', 'lane', 3],
+];
+const KIND = {
+  trigger: ['#fdf1d6', '#b8893b'], tool: ['#fff', '#1d5c3f'], person: ['#fbf3e2', '#b8893b'], ctx: ['#e6f0f8', '#2f6b9a'],
+  proc: ['#fff', '#44524a'], ai: ['#efe6ff', '#6b4bb8'], out: ['#e5f2ea', '#1d5c3f'], gate: ['#ffe9a8', '#8f6a27'], outside: ['#f1efe8', '#8a8f8b'],
+};
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+function build() {
+  const ys = []; let y = HEAD; ROWS.forEach((r) => { ys.push(y + r.h / 2); y += r.h; });
+  const gridBottom = y, LEGEND = 118;
+  const W = LABEL_W + COL_W * 6 + RIGHT, H = gridBottom + LEGEND;
+  const pos = {};
+  BOX.forEach(([id, r, c, dy, lines, kind]) => { pos[id] = { x: LABEL_W + c * COL_W + (COL_W - BW) / 2, y: ys[r] + dy, c, r, lines, kind }; });
+  const lane = (n) => LABEL_W + COL_W * 6 + 14 + (n - 1) * 30;
+  let s = `<svg id="svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Component map">`;
+  s += `<defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2c3a33"/></marker>
+    <marker id="arb" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c0392b"/></marker>
+    <marker id="ars" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7b827e"/></marker></defs>`;
+  s += `<rect width="${W}" height="${H}" fill="#fffdf8"/>`;
+  STAGES.forEach((n, i) => {
+    const x = LABEL_W + i * COL_W;
+    s += `<rect x="${x}" y="0" width="${COL_W}" height="${gridBottom}" fill="${i % 2 ? '#f9f5ea' : '#fffdf8'}"/>`;
+    s += `<rect x="${x + 6}" y="10" width="${COL_W - 12}" height="38" rx="10" fill="#0d2a20"/><text x="${x + COL_W / 2}" y="34" text-anchor="middle" fill="#ecd9ae" font-size="15" font-weight="700" letter-spacing=".04em">${i + 1}  ${n}</text>`;
+  });
+  let ry = HEAD;
+  ROWS.forEach((r, i) => {
+    s += `<line x1="0" x2="${LABEL_W + COL_W * 6}" y1="${ry}" y2="${ry}" stroke="#e5decd"/>`;
+    s += `<rect x="8" y="${ry + 8}" width="${LABEL_W - 16}" height="${r.h - 16}" rx="10" fill="#f3eddc"/>`;
+    s += `<text x="22" y="${ys[i] - 14}" font-size="16" font-weight="700" fill="#0d2a20">${esc(r.n)}</text>`;
+    s += `<text x="22" y="${ys[i] + 3}" font-size="10.5" fill="#66736b" letter-spacing=".06em">${esc(r.type.toUpperCase())}</text>`;
+    r.role.match(/.{1,26}(\s|$)/g).forEach((l, j) => { s += `<text x="22" y="${ys[i] + 20 + j * 14}" font-size="11.5" fill="#44524a">${esc(l.trim())}</text>`; });
+    ry += r.h;
+  });
+  s += `<line x1="0" x2="${LABEL_W + COL_W * 6}" y1="${ry}" y2="${ry}" stroke="#e5decd"/>`;
+
+  const labels = [];
+  EDGE.forEach(([f, t, label, style, route, gap, off = 0, where]) => {
+    const a = pos[f], b = pos[t];
+    const col = style === 'bad' ? '#c0392b' : style === 'soft' ? '#7b827e' : '#2c3a33';
+    const mk = style === 'bad' ? 'arb' : style === 'soft' ? 'ars' : 'ar';
+    const dash = style ? 'stroke-dasharray="6 5"' : '';
+    const ay = a.y, by = b.y, ax = a.x + BW, bx = b.x;
+    let d; let lab;
+    if (route === 'h') { d = `M${ax},${ay} H${bx - 4}`; lab = [(ax + bx) / 2, ay - 6, 'h']; }
+    else if (route === 'v') { const dn = by > ay; d = `M${a.x + BW / 2},${ay + (dn ? BH / 2 : -BH / 2)} V${by + (dn ? -BH / 2 - 4 : BH / 2 + 4)}`; lab = [a.x + BW / 2 + 8, (ay + by) / 2 + 4, 'v']; }
+    else if (route === 'hvh') { const gx = LABEL_W + (gap + 1) * COL_W + off; d = `M${ax},${ay} H${gx} V${by} H${bx - 4}`; lab = where === 'first' ? [(ax + gx) / 2, ay - 6, 'h'] : [gx + (bx - gx) / 2, by - 6, 'h']; }
+    else if (route === 'vh') { const dn = by > ay; d = `M${a.x + BW / 2},${ay + (dn ? BH / 2 : -BH / 2)} V${by} H${b.x + BW + 4}`; lab = [(a.x + BW / 2 + b.x + BW) / 2, by - 6, 'h']; }
+    else { const L = lane(gap); d = `M${ax},${ay} H${L} V${by} H${bx + BW + 4}`; lab = [L, (ay + by) / 2, 'lane']; }
+    s += `<path d="${d}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linejoin="round" ${dash} marker-end="url(#${mk})"/>`;
+    if (label) labels.push([lab[0], lab[1], label, col, lab[2]]);
+  });
+
+  Object.values(pos).forEach((p) => {
+    const [fill, stroke] = KIND[p.kind]; const gate = p.kind === 'gate'; const dashed = p.kind === 'outside';
+    s += `<g><rect x="${p.x}" y="${p.y - BH / 2}" width="${BW}" height="${BH}" rx="12" fill="${fill}" stroke="${stroke}" stroke-width="${gate ? 3 : 1.6}" ${dashed ? 'stroke-dasharray="6 4"' : ''}/>`;
+    const n = p.lines.length; const lh = 14.5; const y0 = p.y - ((n - 1) * lh) / 2 + 4.5;
+    p.lines.forEach((l, i) => { s += `<text x="${p.x + BW / 2}" y="${y0 + i * lh}" text-anchor="middle" font-size="12.2" ${gate && i === 0 ? 'font-weight="800" letter-spacing=".06em"' : i === 0 && n > 1 ? 'font-weight="600"' : ''} fill="#17241d">${esc(l)}</text>`; });
+    s += '</g>';
+  });
+  labels.forEach(([x, y, text, col, kind]) => {
+    const rot = kind === 'lane';
+    s += `<text x="${rot ? x - 5 : x}" y="${y}" text-anchor="${kind === 'v' ? 'start' : 'middle'}" ${rot ? `transform="rotate(-90 ${x - 5} ${y})"` : ''} font-size="10.5" font-weight="600" fill="${col}" stroke="#fffdf8" stroke-width="4" paint-order="stroke">${esc(text)}</text>`;
+  });
+
+  const ly = gridBottom + 26;
+  s += `<text x="20" y="${ly}" font-size="13" font-weight="700" fill="#0d2a20">How to read it</text>`;
+  const items = [['trigger', 'Trigger'], ['person', 'Person'], ['tool', 'Tool'], ['ctx', 'Context given to the AI'], ['proc', 'Processing (code, no AI)'], ['ai', 'AI model'], ['out', 'Output'], ['gate', 'Human review gate']];
+  items.forEach(([k, l], i) => { const x = 20 + (i % 4) * 250, yy = ly + 14 + Math.floor(i / 4) * 28; s += `<rect x="${x}" y="${yy}" width="26" height="16" rx="5" fill="${KIND[k][0]}" stroke="${KIND[k][1]}" stroke-width="1.6"/><text x="${x + 36}" y="${yy + 12.5}" font-size="12" fill="#17241d">${l}</text>`; });
+  s += `<text x="1060" y="${ly}" font-size="12" fill="#2c3a33">Solid arrow: normal flow.   <tspan fill="#c0392b">Red dashed: refused roster, or never.</tspan>   <tspan fill="#7b827e">Grey dashed: done by a human.</tspan></text>`;
+  s += `<text x="1060" y="${ly + 22}" font-size="12" fill="#44524a">Processing and AI are separate: code checks and filters, Gemini only reads a reply.</text>`;
+  s += `<text x="1060" y="${ly + 40}" font-size="12" fill="#44524a">Three triggers start the system: an upload, the clock, and a guest's reply.</text>`;
+  s += `<text x="1060" y="${ly + 58}" font-size="12" fill="#44524a">The system emails guests and the host only. The caterer hears from the host.</text>`;
+  return s + '</svg>';
+}
+document.getElementById('map').innerHTML = build();
+document.getElementById('print').onclick = () => print();
+document.getElementById('dl').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([document.getElementById('svg').outerHTML], { type: 'image/svg+xml' })); a.download = 'component-map.svg'; a.click();
+};
+</script>
+</body>
+</html>
