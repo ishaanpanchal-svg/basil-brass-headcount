@@ -160,3 +160,12 @@ pre.mail{margin:0;font:13px/1.65 var(--mono);white-space:pre-wrap;word-break:bre
 @keyframes r{to{transform:rotate(360deg)}}
 footer{text-align:center;color:var(--muted);font-size:12.5px;padding:0 16px 36px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* small screens */
+.stage>*,.trio>*{min-width:0}
+.facts li,.mailhead{overflow-wrap:anywhere}
+@media(max-width:560px){
+  .top{flex-wrap:wrap;gap:6px} .top nav a{padding:6px 9px;font-size:13px}
+  .card{padding:16px} .time{min-width:0;font-size:32px} .ctrls{margin-left:0}
+  .diet div{grid-template-columns:90px 1fr 24px} .bar .mk span{font-size:10px}
+}
