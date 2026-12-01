@@ -42,7 +42,7 @@ const ROWS = [
   { n: 'Mailbox (Gmail)', role: 'Sends by SMTP, reads replies by IMAP', type: 'Tool', h: 176 },
   { n: 'Gemini', role: 'AI model. Reads one reply at a time', type: 'AI model', h: 120 },
   { n: 'Database', role: 'Redis: roster + per-guest thread, saved between calls', type: 'Data', h: 176 },
-  { n: 'Scheduler', role: 'Self-ticking loop: app re-calls itself', type: 'Tool', h: 104 },
+  { n: 'Scheduler', role: 'QStash: calls the app back every ~45 s', type: 'Tool', h: 104 },
   { n: 'Rules engine', role: 'Plain code: clock, filters, seating. No AI', type: 'Code', h: 268 },
   { n: 'Caterer', role: 'Outside the system. Never emailed by it', type: 'Person', h: 104 },
 ];
@@ -50,7 +50,7 @@ const ROWS = [
 const BOX = [
   ['h_t', 0, 0, 0, ['Host uploads', 'roster .xlsx'], 'trigger'],
   ['g_t', 2, 0, 0, ['Guest replies to an', 'invite or reminder'], 'trigger'],
-  ['s_t', 6, 0, 0, ['Tick loop wakes the app', 'every 20 seconds'], 'trigger'],
+  ['s_t', 6, 0, 0, ['QStash calls /api/tick', 'every ~45 seconds'], 'trigger'],
   ['a_i', 1, 1, 0, ['Receives upload', '.xlsx only, up to 4 MB'], 'tool'],
   ['g_i', 2, 1, 0, ['Writes reply in own words:', 'coming? plus-ones? diet?'], 'person'],
   ['x_i', 3, 1, 0, ['Reply picked up from the', 'Gmail inbox (matched to guest)'], 'tool'],

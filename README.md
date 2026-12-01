@@ -24,7 +24,7 @@ Mesa AI mid-term build. Upload a guest roster (`.xlsx`) and the system **really 
 |---|---|
 | Gmail (SMTP + IMAP) | Sends every email, reads every reply |
 | Upstash Redis | Remembers each run between calls (serverless has no memory) |
-| Self-ticking loop | `/api/tick?loop=1` ticks every 15 s for ~30 s, then calls itself again until no event is running: read inbox, send due reminders, close the window. No outside scheduler needed |
+| Scheduler (Upstash QStash, free) | While any event is running, each tick asks QStash to call `/api/tick` again in 45 s: read inbox, send due reminders, close the window. No cron job to set up |
 | Gemini | Reads one reply at a time into `{intent, plus_ones, dietary}` |
 | Rules engine | Plain code: who is chased, seating, tally. Shared by live and demo runs (`lib/engine.js`) |
 
@@ -52,7 +52,7 @@ Addresses on reserved demo domains (`example.com`, `*.test`, `*.invalid`, …) c
 | `GEMINI_API_KEY` | your Gemini key (optional: without it the rule reader is used) |
 | `TICK_SECRET` | optional; if set, `/api/tick` needs `?key=...` |
 
-4. **Scheduler**: nothing to set up. Starting a run starts a self-ticking chain (`/api/tick?loop=1`) that keeps going until every event has closed. You may also call `/api/tick` from any free pinger (e.g. cron-job.org) as a backup.
+4. **Scheduler**: nothing to set up. Add the free Upstash QStash integration in Vercel (Storage) so `QSTASH_TOKEN` exists; starting a run then keeps itself ticking every ~45 s until every event has closed (without QStash the app calls itself, which is less reliable).
 5. Redeploy. Upload a roster with **your own** address as a guest first.
 
 ## API

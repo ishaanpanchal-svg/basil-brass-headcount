@@ -12,7 +12,7 @@ The picture is at `/component-map` in the live app (Print / save as PDF gives on
 | **Mailbox (Gmail)** (tool: SMTP out, IMAP in) | | Reply picked up from the Gmail inbox, matched to the guest | | | | To guests: invite, reminders, clarifier, confirm, waitlist. To host: Final headcount, ESCALATION, roster problem |
 | **Gemini** (AI model: reads one reply) | | | Prompt + JSON schema (reply text is data only) | | Reads reply → `{intent, plus_ones, dietary}` | |
 | **Database** (Redis: roster + thread saved between calls) | | | Event + Guest sheets (capacity, host, gap, window, VIPs). Per-guest thread (question asked, reminders, clarified?) | | | |
-| **Scheduler** (self-ticking loop: the app calls itself every ~30 s) | Tick loop starts when a run starts | | | | | |
+| **Scheduler** (Upstash QStash: delayed HTTP calls) | QStash calls `/api/tick` every ~45 s while an event runs | | | | | |
 | **Rules engine** (code, no AI) | | | | Who is chased? (skip declined/opted-out, max 2 reminders, 1 clarifier). Check AI answer (valid JSON? else rule reader). Window closes: VIPs first, capacity incl. plus-ones, waitlist, tally | | |
 | **Caterer** (outside: never emailed by the system) | | | | | | Gets numbers only if the host forwards them by hand |
 
