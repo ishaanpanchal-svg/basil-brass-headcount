@@ -258,3 +258,12 @@ test('keeping the clock going: one tick, schedule the next while runs are active
   await lb.store.set('chainUntil', 0);
   assert.equal(await ensureChain({ store: lb.store, spawn }), false); assert.equal(spawns, 2);
 });
+
+test('the next call is scheduled for when something is due, never later than 45 s', async () => {
+  const { nextDelay } = await import('../lib/tick.js');
+  const run = (extra = {}) => ({ createdAt: T0, phase: 'running', event: { windowMinutes: 5, reminderMinutes: 1 }, ...extra });
+  assert.equal(nextDelay([run()], T0 + 50_000), 11); // reminder 1 due in 10 s
+  assert.equal(nextDelay([run({ event: { windowMinutes: 90, reminderMinutes: 20 } })], T0 + 10_000), 45); // far away: cap
+  assert.equal(nextDelay([run()], T0 + 4 * MIN + 55_000), 6); // window closes in 5 s
+  assert.equal(nextDelay([run({ phase: 'closed' })], T0 + 9 * MIN), 5); // closed but emails still draining
+});
