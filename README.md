@@ -4,7 +4,8 @@ Mesa AI mid-term build. Upload a guest roster (`.xlsx`), and the system emails e
 
 | | |
 |---|---|
-| Live app | _add the Vercel URL here_ |
+| Live app | https://basil-brass-headcount-brown.vercel.app |
+| GitHub | https://github.com/ishaanpanchal-svg/basil-brass-headcount |
 | Component map | `/component-map` (also in [docs/COMPONENT_MAP.md](docs/COMPONENT_MAP.md)) |
 | Demo video script | [docs/VIDEO_SCRIPT.md](docs/VIDEO_SCRIPT.md) |
 | API | `POST /api/run` (below) |
@@ -36,10 +37,10 @@ There are no real inboxes in a test, so replies come from one of:
 `POST /api/run`, one of:
 
 ```bash
-curl -X POST https://YOUR-APP.vercel.app/api/run -F file=@public/samples/tiny-example.xlsx
-curl -X POST https://YOUR-APP.vercel.app/api/run --data-binary @roster.xlsx          # raw body also works
-curl -X POST "https://YOUR-APP.vercel.app/api/run?simulate=true&seed=2" -F file=@public/samples/sample-roster.xlsx
-curl -X POST https://YOUR-APP.vercel.app/api/run -F file=@roster.xlsx -F 'replies=[{"guest_id":"G001","at":5,"text":"Yes, bringing my wife"}]'
+curl -X POST https://basil-brass-headcount-brown.vercel.app/api/run -F file=@public/samples/tiny-example.xlsx
+curl -X POST https://basil-brass-headcount-brown.vercel.app/api/run --data-binary @roster.xlsx          # raw body also works
+curl -X POST "https://basil-brass-headcount-brown.vercel.app/api/run?simulate=true&seed=2" -F file=@public/samples/sample-roster.xlsx
+curl -X POST https://basil-brass-headcount-brown.vercel.app/api/run -F file=@roster.xlsx -F 'replies=[{"guest_id":"G001","at":5,"text":"Yes, bringing my wife"}]'
 ```
 
 Response (`200`, abridged):
