@@ -40,7 +40,7 @@ Addresses on reserved demo domains (`example.com`, `*.test`, `*.invalid`, …) c
 
 ## Setup (live)
 
-1. **A dedicated Gmail account** (not your personal one: the app reads its inbox). Turn on 2-Step Verification, then create an **App password** (Google Account → Security → App passwords). IMAP must be on (it is by default).
+1. **A Gmail account** (a dedicated one is best; a personal one works because the app only opens mail whose subject carries the `[EVENT-ID]` and never touches anything else). Turn on 2-Step Verification, then create an **App password** (Google Account → Security → App passwords). IMAP must be on (it is by default).
 2. **Redis**: Vercel project → Storage → Create → Upstash Redis → connect to the project. This adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`.
 3. **Environment variables** (Vercel → Settings → Environment Variables, Production):
 
